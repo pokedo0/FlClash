@@ -63,3 +63,25 @@ Read these only when the task touches their area:
 Use the skills in `.agents/skills/` when a task matches their descriptions; `.claude/skills/` symlinks expose them to
 Claude Code. They cover localization, UI work, UI performance, core/platform changes, test scope, and pre-commit
 structural review.
+
+## Fork Upstream Sync
+
+Keep fork-specific customizations isolated to `android/app/build.gradle.kts` (`applicationId = "com.news.toutiao"`, no
+`.dev` suffix), `android/app/keystore.base64*.txt`, `.upstream-version`, `.github/workflows/build.yaml`, and this
+section so upstream merges stay localized:
+
+- **Android-only tag CI**: keep only `on.push.tags: ['v*']` and single-runner Android APK packaging in
+  `.github/workflows/build.yaml`. Drop all branch/PR triggers, branch-check and test jobs, desktop matrices/steps,
+  multi-platform release checks, and upstream-only publishing (Homebrew, F-Droid, Telegram, etc.) — anything not needed
+  to build and publish the Android APK cleanly.
+- **Follow upstream Android toolchain**: adopt upstream `FLUTTER_VERSION`, `GO_VERSION`, `NDK_VERSION`, `version` job,
+  CA bundle fetch, `tool/package.dart` (`android` / `merge`), and `tool/changelog.dart`.
+- **Keep fork release & signing guards**: keep permissive `^v([0-9]+\.[0-9]+\.[0-9]+)(-.*)?$` tag matching, APK
+  package (`com.news.toutiao`) and non-debug signing verification, `||` fallbacks in changelog generation (so missing
+  tags or notes on a fork do not break builds), `chen08209/FlClash` -> `${{ github.repository }}` rewrite in
+  `release.md`, and publishing for prerelease tags (no `IS_STABLE == 'true'` gate on `Release`).
+- **Re-tag on `HEAD` and bump `.upstream-version`**: `git fetch upstream` pulls upstream's `vX.Y.Z` tag pointing to
+  the upstream commit; force-update it to the fork merge commit (`git tag -f vX.Y.Z HEAD`) before `git push origin
+  vX.Y.Z`, and update `.upstream-version` to `vX.Y.Z`.
+- **Disable inactive upstream workflows in GitHub UI**: disable `.github/workflows/issue-gate.yaml` and
+  `.github/workflows/pages.yaml` in GitHub Actions UI rather than deleting or editing them in git.
