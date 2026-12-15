@@ -1,4 +1,5 @@
 name: build
+run-name: ${{ github.ref_type == 'tag' && format('release {0}', github.ref_name) || '' }}
 
 on:
   push:
@@ -9,11 +10,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 env:
   IS_STABLE: ${{ !contains(github.ref, '-') }}
-  FLUTTER_VERSION: '3.50.1'
-  GO_VERSION: '1.27.1'
+  FLUTTER_VERSION: '3.50.2'
+  GO_VERSION: '1.27.3'
   NDK_VERSION: r28c
+  # Pinned by hash, so a new bundle from https://curl.se/docs/caextract.html is a reviewed bump.
+  CA_BUNDLE: cacert-2026-09-25.pem
+  CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
 
 jobs:
   version:
@@ -83,18 +90,13 @@ jobs:
             echo "::error::Decoded android/app/keystore.jks is empty"
             exit 1
           fi
+          chmod 600 android/app/keystore.jks
           {
             echo "keyAlias=$KEY_ALIAS"
             echo "storePassword=$STORE_PASSWORD"
             echo "keyPassword=$KEY_PASSWORD"
           } >> android/local.properties
           echo "Android release signing configured (keystore size: $(wc -c < android/app/keystore.jks) bytes)"
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: core/go.sum
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -114,20 +116,22 @@ jobs:
           add-to-path: true
           link-to-sdk: true
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: concord/crates/tsnet/go/go.sum
+
       - name: Get Flutter Dependency
         run: |
           flutter --version
           flutter pub get
 
       # The core embeds this bundle and FlClashHttpOverrides.trustCoreRoots loads it for Dart.
-      # Pinned by hash, so a new bundle from https://curl.se/docs/caextract.html is a reviewed bump.
       - name: Fetch CA certificates
         shell: bash
-        env:
-          CA_BUNDLE: cacert-2026-09-25.pem
-          CA_BUNDLE_SHA256: a41b5d356aea97a529fe27e0f7316d2f9d946d75927476cf9cf1b90637d00505
         run: |
-          bundle=core/Clash.Meta/component/ca/ca-certificates.crt
+          bundle=concord/assets/ca-certificates.crt
           curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
           echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
 
@@ -227,11 +231,14 @@ jobs:
           fi
 
       - name: Patch release.md
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           version=$(jq -r '.artifacts[0].version' dist/manifest.json)
           sed \
+            -e "s|concord-net/FlClash|${{ github.repository }}|g" \
             -e "s|chen08209/FlClash|${{ github.repository }}|g" \
-            -e "s|TAG|${{ github.ref_name }}|g" \
+            -e "s|TAG|$TAG|g" \
             -e "s|VERSION|$version|g" \
             ./.github/release_template.md >> release.md
 
